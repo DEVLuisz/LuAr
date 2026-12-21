@@ -1,0 +1,11 @@
+# Dependências do agente LuAr (versões conforme instaladas em agente/.venv)
+psutil==7.0.0
+requests==2.32.4
+psycopg2-binary==2.9.10
+pg8000==1.31.5
+python-dotenv==1.1.0
+py-cpuinfo==9.0.0
+GPUtil==1.4.0
+WMI==1.5.1
+pywin32==311
+pyinstaller==6.16.0

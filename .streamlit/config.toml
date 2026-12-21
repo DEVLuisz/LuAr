@@ -1,0 +1,15 @@
+# Tema do painel LuAr (lido quando o Streamlit é iniciado a partir da raiz do projeto:
+#   streamlit run dashboard/app.py --server.port 8502)
+[theme]
+base = "dark"
+primaryColor = "#22d3ee"
+backgroundColor = "#070b12"
+secondaryBackgroundColor = "#131c2b"
+textColor = "#e6edf7"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

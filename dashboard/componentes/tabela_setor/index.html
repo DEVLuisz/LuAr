@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Tabela LuAr</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+html, body { margin: 0; padding: 0; background: transparent; color: #e6edf7;
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif; }
+#raiz { padding: 1px 0 2px; }
+
+/* célula de unidade editável: texto normal, select ao passar o mouse */
+.lu-uni { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 150px; }
+.lu-uni-txt { border-bottom: 1px dashed rgba(148,197,255,0.25); padding-bottom: 1px; }
+.lu-uni-lapis { color: var(--lu-muted); font-size: 11px; opacity: 0; transition: opacity .15s; }
+.lu-uni select {
+  display: none; font: inherit; font-size: 12.5px; color: var(--lu-ink);
+  background: #0d1522; border: 1px solid rgba(34,211,238,0.45); border-radius: 8px;
+  padding: 4px 26px 4px 8px; min-width: 170px; cursor: pointer; outline: none;
+  appearance: none; -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, #22d3ee 50%), linear-gradient(135deg, #22d3ee 50%, transparent 50%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%;
+  background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+  box-shadow: 0 0 12px rgba(34,211,238,0.15);
+}
+.lu-uni select option { background: #0d1522; color: #e6edf7; }
+.lu-uni:hover .lu-uni-lapis { opacity: 1; }
+.lu-uni:hover select, .lu-uni:focus-within select, .lu-uni.alterado select { display: inline-block; }
+.lu-uni:hover .lu-uni-txt, .lu-uni:focus-within .lu-uni-txt, .lu-uni.alterado .lu-uni-txt,
+.lu-uni:hover .lu-uni-lapis, .lu-uni:focus-within .lu-uni-lapis, .lu-uni.alterado .lu-uni-lapis { display: none; }
+.lu-uni.alterado select { border-color: #fab219; box-shadow: 0 0 12px rgba(250,178,25,0.25); }
+tr.lu-alterada td { background: rgba(250,178,25,0.05); }
+
+/* barra de salvar */
+.lu-salvar {
+  display: none; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-top: 10px; padding: 10px 14px; border-radius: 12px;
+  border: 1px solid rgba(250,178,25,0.35); background: rgba(250,178,25,0.07); font-size: 13px;
+}
+.lu-salvar.visivel { display: flex; }
+.lu-salvar .msg b { color: #fab219; }
+.lu-salvar .acoes { display: flex; gap: 8px; }
+.lu-btn {
+  font: inherit; font-size: 13px; font-weight: 600; border-radius: 10px; padding: 7px 14px; cursor: pointer;
+  border: 1px solid rgba(148,197,255,0.18); background: rgba(14,21,33,0.9); color: #a9b6c9;
+}
+.lu-btn:hover { color: #e6edf7; border-color: rgba(148,197,255,0.35); }
+.lu-btn.primario { border-color: rgba(34,211,238,0.6); color: #041018;
+  background: linear-gradient(135deg, #22d3ee, #3987e5); box-shadow: 0 0 14px rgba(34,211,238,0.25); }
+.lu-btn.primario:hover { filter: brightness(1.08); color: #041018; }
+.lu-btn:disabled { opacity: .55; cursor: progress; }
+</style>
+<style id="css-tabela"></style>
+</head>
+<body>
+<div id="raiz"></div>
+<script>
+(function () {
+  "use strict";
+  var raiz = document.getElementById("raiz");
+  var ultimaAssinatura = null;
+  var pendentes = {};   // maquina_id -> setor ("" = voltar para a unidade)
+  var originais = {};   // maquina_id -> setor salvo
+  var args = null;
+
+  function enviar(tipo, extra) {
+    var msg = { isStreamlitMessage: true, type: tipo };
+    for (var k in extra) msg[k] = extra[k];
+    window.parent.postMessage(msg, "*");
+  }
+  var alturaEnviada = -1;
+  function ajustarAltura() {
+    // mede o conteúdo (não o documento, que acompanha a altura do iframe e realimentaria o ajuste)
+    var h = Math.ceil(raiz.getBoundingClientRect().height) + 4;
+    if (h === alturaEnviada) return;
+    alturaEnviada = h;
+    enviar("streamlit:setFrameHeight", { height: h });
+  }
+  function esc(t) {
+    return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function celulaUnidade(reg) {
+    var atual = Object.prototype.hasOwnProperty.call(pendentes, reg.id) ? pendentes[reg.id] : (reg.setor || "");
+    var texto = atual || reg.unidade_banco;
+    var ops = '<option value="">' + esc(reg.unidade_banco) + ' (sem setor)</option>';
+    reg.opcoes.forEach(function (o) {
+      ops += '<option value="' + esc(o) + '"' + (o === atual ? " selected" : "") + ">" + esc(o) + "</option>";
+    });
+    var alterado = Object.prototype.hasOwnProperty.call(pendentes, reg.id);
+    return '<span class="lu-uni' + (alterado ? " alterado" : "") + '" title="Unidade no banco: ' + esc(reg.unidade_banco) + '">' +
+      '<span class="lu-uni-txt">' + esc(texto) + '</span><span class="lu-uni-lapis">✎</span>' +
+      '<select data-id="' + esc(reg.id) + '" aria-label="Setor da máquina">' + ops + "</select></span>";
+  }
+
+  function desenhar() {
+    var a = args, head = "", body = "";
+    a.colunas.forEach(function (c) { head += "<th>" + esc(c) + "</th>"; });
+    a.linhas.forEach(function (linha, i) {
+      var reg = a.registros[i] || {};
+      var editavel = a.pode_editar && reg.opcoes && reg.opcoes.length;
+      var alterada = editavel && Object.prototype.hasOwnProperty.call(pendentes, reg.id);
+      body += "<tr" + (alterada ? ' class="lu-alterada"' : "") + ">";
+      linha.forEach(function (cel, j) {
+        body += "<td>" + (editavel && j === a.col_unidade ? celulaUnidade(reg) : cel) + "</td>";
+      });
+      body += "</tr>";
+    });
+    var n = Object.keys(pendentes).length;
+    raiz.innerHTML =
+      "<div class='lu-table-wrap'><table class='lu-table'><thead><tr>" + head + "</tr></thead><tbody>" + body +
+      "</tbody></table></div>" +
+      "<div class='lu-salvar" + (n ? " visivel" : "") + "'><span class='msg'><b>" + n + "</b> " +
+      (n === 1 ? "alteração de setor pendente" : "alterações de setor pendentes") +
+      " · vale para a Visão Geral e o Hardware</span><span class='acoes'>" +
+      "<button class='lu-btn' id='descartar'>Descartar</button>" +
+      "<button class='lu-btn primario' id='salvar'>Salvar alterações</button></span></div>";
+    ajustarAltura();
+  }
+
+  raiz.addEventListener("change", function (ev) {
+    var sel = ev.target;
+    if (sel.tagName !== "SELECT") return;
+    var id = sel.getAttribute("data-id");
+    if (sel.value === (originais[id] || "")) delete pendentes[id];
+    else pendentes[id] = sel.value;
+    desenhar();
+  });
+  raiz.addEventListener("click", function (ev) {
+    if (ev.target.id === "descartar") { pendentes = {}; desenhar(); }
+    if (ev.target.id === "salvar") {
+      ev.target.disabled = true;
+      ev.target.textContent = "Salvando…";
+      enviar("streamlit:setComponentValue", {
+        dataType: "json",
+        value: { nonce: Date.now() + "-" + Math.random().toString(36).slice(2), alteracoes: pendentes },
+      });
+    }
+  });
+
+  window.addEventListener("message", function (ev) {
+    var d = ev.data;
+    if (!d || d.type !== "streamlit:render") return;
+    args = d.args;
+    document.getElementById("css-tabela").textContent = args.css || "";
+    var assinatura = JSON.stringify([args.registros, args.linhas.length]);
+    if (assinatura !== ultimaAssinatura) {   // dados novos (salvou, filtrou, atualizou): limpa o pendente
+      ultimaAssinatura = assinatura;
+      pendentes = {};
+      originais = {};
+      args.registros.forEach(function (r) { originais[r.id] = r.setor || ""; });
+    }
+    desenhar();
+  });
+
+  if (window.ResizeObserver) new ResizeObserver(ajustarAltura).observe(raiz);
+  enviar("streamlit:componentReady", { apiVersion: 1 });
+})();
+</script>
+</body>
+</html>
